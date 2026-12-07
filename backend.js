@@ -6,6 +6,12 @@ const APP_TAG = `${CONFIG.id}-global-v1`;
 const PROFILE_KIND = 30078;
 const POST_KIND = 30023;
 const DELETE_KIND = 5;
+// Exact historical QA posts removed from this website at the owner's request.
+// Relay copies require a deletion event signed by the original author.
+const REMOVED_TEST_POST_IDS = new Set([
+  'c502c7f6ace62bc6bbcab99c8eee78cbd103f25cc98c1defd9689826d8c2785a',
+  'a431a67d66baa755e3b0676dc2716a5d33c796bc822e306216a862c2a0d19277'
+]);
 const PROFILE_D = `${CONFIG.id}:profile`;
 const RELAYS = ['wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.nostr.band'];
 const bytesToHex = bytes => [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -20,7 +26,7 @@ async function queryRelays(filters){const results=await Promise.allSettled(RELAY
 function publishRelay(url,event,timeoutMs=7000){return new Promise((resolve,reject)=>{const socket=new WebSocket(url);let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);try{socket.close()}catch{}error?reject(error):resolve()};const timer=setTimeout(()=>finish(new Error('공유 서버가 응답하지 않았어요.')),timeoutMs);socket.addEventListener('open',()=>socket.send(JSON.stringify(['EVENT',event])));socket.addEventListener('message',message=>{try{const data=JSON.parse(message.data);if(data[0]==='OK'&&data[1]===event.id)finish(data[2]?null:new Error(data[3]||'공유 서버가 내용을 거절했어요.'))}catch{}});socket.addEventListener('error',()=>finish(new Error('공유 서버에 연결하지 못했어요.')));})}
 async function publish(event){const attempts=await Promise.allSettled(RELAYS.map(relay=>publishRelay(relay,event)));if(!attempts.some(result=>result.status==='fulfilled'))throw new Error('업로드하지 못했어요. 인터넷 연결을 확인해 주세요.');return event}
 function profileMap(events){const latest=new Map();events.filter(event=>event.kind===PROFILE_KIND&&tagValue(event,'d')===PROFILE_D).forEach(event=>{const previous=latest.get(event.pubkey);if(!previous||previous.created_at<event.created_at)latest.set(event.pubkey,event)});const profiles=new Map();latest.forEach((event,author)=>{try{const name=String(JSON.parse(event.content).displayName||'').trim();if(name.length>=2)profiles.set(author,name.slice(0,20))}catch{}});return profiles}
-function safePost(event,profiles){try{const value=JSON.parse(event.content);const title=String(value.title||'').trim();const detail=String(value.detail||'').trim();const category=CONFIG.categories.some(item=>item.id===value.category)?value.category:CONFIG.categories[0].id;if(title.length<2||title.length>80||detail.length>300||title.startsWith('검증 후 삭제'))return null;return{id:event.id,authorId:event.pubkey,author:profiles.get(event.pubkey)||String(value.author||'서운학생').slice(0,20),title,detail,category,createdAt:event.created_at,coordinate:`${POST_KIND}:${event.pubkey}:${tagValue(event,'d')}`}}catch{return null}}
+function safePost(event,profiles){if(REMOVED_TEST_POST_IDS.has(event.id))return null;try{const value=JSON.parse(event.content);const title=String(value.title||'').trim();const detail=String(value.detail||'').trim();const category=CONFIG.categories.some(item=>item.id===value.category)?value.category:CONFIG.categories[0].id;if(title.length<2||title.length>80||detail.length>300||title.startsWith('검증 후 삭제'))return null;return{id:event.id,authorId:event.pubkey,author:profiles.get(event.pubkey)||String(value.author||'서운학생').slice(0,20),title,detail,category,createdAt:event.created_at,coordinate:`${POST_KIND}:${event.pubkey}:${tagValue(event,'d')}`}}catch{return null}}
 
 export function createBackend(){
   const secretKey=loadSecretKey();const pubkey=getPublicKey(secretKey);const sign=template=>finalizeEvent(template,secretKey);const reactionTimes=new Map();
